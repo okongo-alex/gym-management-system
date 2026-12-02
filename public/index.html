@@ -1,8 +1,22 @@
 <!DOCTYPE html>
+<!--
+THESIS: Turn the front-desk workspace into a compact, high-energy training control room rather than a conventional green admin dashboard.
+OWN-WORLD: Deep navy surfaces, coral performance accents, restrained cool-blue data, crisp white type, and dense low-radius panels.
+STORY: Staff scan today's demand, resolve renewals, and move members through check-in without decorative detours.
+FIRST VIEWPORT: The overview opens with a direct "Today's floor" heading, four operational totals, then a broad check-in trend and supporting health panels.
+FORM: Mobile-fitness dashboard energy adapted into a desktop left-rail operating system, preserving all existing workflows and data.
+-->
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script>
+    try {
+      document.documentElement.dataset.theme = localStorage.getItem('gymnast-theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      document.documentElement.dataset.theme = 'dark';
+    }
+  </script>
   <title>Gymnast</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="star-border.css">
@@ -66,6 +80,9 @@
 
       <!-- Right Header Actions & Live Clock -->
       <div class="header-right-actions">
+        <button class="btn btn-sm btn-outline theme-toggle" id="themeToggle" type="button" aria-label="Switch to light theme" title="Switch to light theme" onclick="app.toggleTheme()">
+          <span id="themeToggleIcon" aria-hidden="true">☼</span><span id="themeToggleLabel">Light</span>
+        </button>
         <button class="btn btn-sm btn-outline header-settings-btn" onclick="app.openGymSettingsModal(false)" title="Gym Profile & Contact Settings">
           Gym Profile
         </button>
@@ -109,9 +126,8 @@
       <section id="viewOverview" class="view-panel active">
         <div class="overview-heading">
           <div>
-            <p class="eyebrow">GYM OPERATIONS</p>
-            <h2>Overview</h2>
-            <p class="text-muted" id="overviewDateLabel">Your front desk at a glance</p>
+            <h2>Today's floor</h2>
+            <p class="text-muted" id="overviewDateLabel">Your gym operations at a glance</p>
           </div>
           <div class="card-nav-container" data-card-nav>
             <nav class="card-nav" aria-label="Quick access">
@@ -123,7 +139,7 @@
                 <div class="card-nav-logo-container"><span class="card-nav-brand">QUICK ACCESS</span></div>
               </div>
               <div class="card-nav-content" id="cardNavContent" aria-hidden="true">
-                <section class="card-nav-card" style="--card-bg:#242b20;--card-text:#f1f3ec">
+                <section class="card-nav-card" style="--card-bg:rgba(36,43,32,0.78);--card-text:#f1f3ec">
                   <h3>Members</h3>
                   <a class="card-nav-link" href="#members" data-card-nav-tab="members">
                     <span class="quick-access-label">Member directory</span>
@@ -136,7 +152,7 @@
                     <span class="quick-access-info">Due within 7 days</span>
                   </a>
                 </section>
-                <section class="card-nav-card" style="--card-bg:#202924;--card-text:#f1f3ec">
+                <section class="card-nav-card" style="--card-bg:rgba(32,41,36,0.78);--card-text:#f1f3ec">
                   <h3>Front desk</h3>
                   <a class="card-nav-link" href="#checkin" data-card-nav-tab="checkin">
                     <span class="quick-access-label">Fast check-in</span>
@@ -149,7 +165,7 @@
                     <span class="quick-access-info">Sessions today</span>
                   </a>
                 </section>
-                <section class="card-nav-card" style="--card-bg:#2a2b21;--card-text:#f1f3ec">
+                <section class="card-nav-card" style="--card-bg:rgba(42,43,33,0.78);--card-text:#f1f3ec">
                   <h3>Reports</h3>
                   <a class="card-nav-link" href="#finance" data-card-nav-tab="finance">
                     <span class="quick-access-label">Finance ledger</span>
@@ -192,10 +208,18 @@
         <div class="overview-dashboard-grid">
           <section class="card overview-trend dashboard-panel-wide">
             <div class="panel-header">
-              <div><p class="eyebrow">PERFORMANCE TREND</p><h2>Check-ins over the last 7 days</h2></div>
-              <button class="btn btn-sm btn-outline" onclick="app.switchTab('checkin')">Attendance log</button>
+              <div><h2>Check-in rhythm</h2></div>
+              <div class="attendance-chart-actions">
+                <div class="attendance-chart-controls" role="group" aria-label="Attendance chart time frame">
+                  <button class="attendance-period" type="button" data-attendance-period="hourly" aria-pressed="false" onclick="app.setAttendanceChartPeriod('hourly')">Hourly</button>
+                  <button class="attendance-period active" type="button" data-attendance-period="daily" aria-pressed="true" onclick="app.setAttendanceChartPeriod('daily')">Daily</button>
+                  <button class="attendance-period" type="button" data-attendance-period="monthly" aria-pressed="false" onclick="app.setAttendanceChartPeriod('monthly')">Monthly</button>
+                </div>
+                <button class="btn btn-sm btn-outline" onclick="app.switchTab('checkin')">Attendance log</button>
+              </div>
             </div>
-            <div id="overviewAttendanceChart" class="attendance-chart" role="list" aria-label="Check-ins by day over the last seven days"></div>
+            <div class="attendance-chart-summary" id="overviewAttendanceSummary">Loading attendance…</div>
+            <div id="overviewAttendanceChart" class="attendance-chart" role="img" aria-label="Check-ins over the last seven days"></div>
           </section>
           <section class="card dashboard-panel">
             <div class="panel-header">

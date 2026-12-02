@@ -363,6 +363,80 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
+      if (pathname === '/api/stats/attendance-trend' && method === 'GET') {
+        const period = url.searchParams.get('period') || 'daily';
+        if (!['hourly', 'daily', 'monthly'].includes(period)) {
+          return sendError(res, 400, 'Period must be hourly, daily, or monthly.');
+        }
+
+        const today = new Date();
+        const todayStr = getLocalDateString(today);
+        let buckets;
+        let rows;
+
+        if (period === 'hourly') {
+          rows = db.prepare(`
+            SELECT strftime('%H', check_in_time) AS bucket, count(*) AS count
+            FROM attendance
+            WHERE date(check_in_time) = ?
+            GROUP BY bucket
+          `).all(todayStr);
+          buckets = Array.from({ length: 24 }, (_, hour) => {
+            const date = new Date(today.getFullYear(), today.getMonth(), today.getDate(), hour);
+            return {
+              key: String(hour).padStart(2, '0'),
+              label: date.toLocaleTimeString('en-US', { hour: 'numeric', hour12: true }).replace(' ', '')
+            };
+          });
+        } else if (period === 'daily') {
+          const firstDay = new Date(`${todayStr}T12:00:00`);
+          firstDay.setDate(firstDay.getDate() - 6);
+          const firstDayStr = getLocalDateString(firstDay);
+          rows = db.prepare(`
+            SELECT date(check_in_time) AS bucket, count(*) AS count
+            FROM attendance
+            WHERE date(check_in_time) BETWEEN ? AND ?
+            GROUP BY bucket
+          `).all(firstDayStr, todayStr);
+          buckets = Array.from({ length: 7 }, (_, index) => {
+            const date = new Date(`${firstDayStr}T12:00:00`);
+            date.setDate(date.getDate() + index);
+            return {
+              key: getLocalDateString(date),
+              label: date.toLocaleDateString('en-US', { weekday: 'short' })
+            };
+          });
+        } else {
+          const firstMonth = new Date(today.getFullYear(), today.getMonth() - 11, 1, 12);
+          const firstMonthKey = `${firstMonth.getFullYear()}-${String(firstMonth.getMonth() + 1).padStart(2, '0')}`;
+          const currentMonthKey = todayStr.slice(0, 7);
+          rows = db.prepare(`
+            SELECT strftime('%Y-%m', check_in_time) AS bucket, count(*) AS count
+            FROM attendance
+            WHERE strftime('%Y-%m', check_in_time) BETWEEN ? AND ?
+            GROUP BY bucket
+          `).all(firstMonthKey, currentMonthKey);
+          buckets = Array.from({ length: 12 }, (_, index) => {
+            const date = new Date(firstMonth.getFullYear(), firstMonth.getMonth() + index, 1, 12);
+            return {
+              key: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`,
+              label: date.toLocaleDateString('en-US', { month: 'short' })
+            };
+          });
+        }
+
+        const countsByBucket = new Map(rows.map(row => [row.bucket, Number(row.count)]));
+        const series = buckets.map(bucket => ({
+          ...bucket,
+          count: countsByBucket.get(bucket.key) || 0
+        }));
+        return sendJson(res, 200, {
+          period,
+          buckets: series,
+          total: series.reduce((sum, bucket) => sum + bucket.count, 0)
+        });
+      }
+
       // Dashboard Stats
       if (pathname === '/api/stats/dashboard' && method === 'GET') {
         const todayStr = getLocalDateString();

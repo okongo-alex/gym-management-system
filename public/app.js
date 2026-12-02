@@ -28,10 +28,13 @@ class GymApp {
     this.pendingGymLogo = null;
     this.financeChartPeriod = 'daily';
     this.financeChartType = 'bar';
+    this.attendanceChartPeriod = 'daily';
+    this.attendanceChartRequestId = 0;
   }
 
   // --- INITIALIZATION ---
   async init() {
+    this.initTheme();
     this.initClock();
     this.initKeyboardShortcuts();
     this.initSearchInput();
@@ -56,6 +59,37 @@ class GymApp {
         this.loadFinance();
       }
     }, 60000);
+  }
+
+  initTheme() {
+    const theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+    this.setTheme(theme, false);
+  }
+
+  toggleTheme() {
+    const nextTheme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    this.setTheme(nextTheme);
+  }
+
+  setTheme(theme, persist = true) {
+    document.documentElement.dataset.theme = theme;
+    const toggle = document.getElementById('themeToggle');
+    const icon = document.getElementById('themeToggleIcon');
+    const label = document.getElementById('themeToggleLabel');
+    const nextLabel = theme === 'dark' ? 'Light' : 'Dark';
+    if (toggle) {
+      toggle.setAttribute('aria-label', `Switch to ${nextLabel.toLowerCase()} theme`);
+      toggle.title = `Switch to ${nextLabel.toLowerCase()} theme`;
+    }
+    if (icon) icon.textContent = theme === 'dark' ? '☼' : '☾';
+    if (label) label.textContent = nextLabel;
+    if (persist) {
+      try {
+        localStorage.setItem('gymnast-theme', theme);
+      } catch (error) {
+        console.warn('Could not save theme preference:', error);
+      }
+    }
   }
 
   initAlertTextarea() {
@@ -605,36 +639,113 @@ class GymApp {
   }
 
   renderOverviewCharts(data) {
-    this.renderAttendanceTrend(data);
+    this.loadAttendanceTrend();
     this.renderMembershipRisk(data);
     this.renderClassCapacity(data);
     this.renderAttendanceHeatmap(data);
     this.renderMembershipPlanMix(data);
   }
 
+  setAttendanceChartPeriod(period) {
+    if (!['hourly', 'daily', 'monthly'].includes(period)) return;
+    this.attendanceChartPeriod = period;
+    document.querySelectorAll('[data-attendance-period]').forEach(button => {
+      const active = button.dataset.attendancePeriod === period;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+    this.loadAttendanceTrend();
+  }
+
+  async loadAttendanceTrend() {
+    const chart = document.getElementById('overviewAttendanceChart');
+    if (!chart) return;
+
+    const requestId = ++this.attendanceChartRequestId;
+    const summary = document.getElementById('overviewAttendanceSummary');
+    const params = new URLSearchParams({ period: this.attendanceChartPeriod });
+    chart.setAttribute('aria-busy', 'true');
+
+    try {
+      const response = await fetch(`/api/stats/attendance-trend?${params}`);
+      if (!response.ok) throw new Error(`Attendance trend request failed (${response.status})`);
+      const data = await response.json();
+      if (requestId !== this.attendanceChartRequestId) return;
+      this.renderAttendanceTrend(data);
+    } catch (error) {
+      if (requestId !== this.attendanceChartRequestId) return;
+      console.error('Failed to load attendance trend:', error);
+      chart.textContent = 'Could not load attendance data.';
+      if (summary) summary.textContent = 'Attendance data is unavailable';
+    } finally {
+      if (requestId === this.attendanceChartRequestId) chart.removeAttribute('aria-busy');
+    }
+  }
+
   renderAttendanceTrend(data) {
     const chart = document.getElementById('overviewAttendanceChart');
     if (!chart) return;
 
-    const countsByDate = new Map((data.attendance_week || []).map(day => [day.date, Number(day.count) || 0]));
-    const lastSevenDays = Array.from({ length: 7 }, (_, index) => {
-      const date = new Date(`${data.date}T12:00:00`);
-      date.setDate(date.getDate() - (6 - index));
-      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-      return { date, count: countsByDate.get(key) || 0 };
+    const points = data.buckets || [];
+    if (!points.length) {
+      chart.textContent = 'No attendance data for this time frame.';
+      return;
+    }
+    const summary = document.getElementById('overviewAttendanceSummary');
+    const rangeLabel = {
+      hourly: 'today',
+      daily: 'last 7 days',
+      monthly: 'last 12 months'
+    }[data.period];
+    if (summary) {
+      const peak = Math.max(...points.map(point => point.count));
+      const unit = data.period === 'hourly' ? 'hour' : data.period === 'daily' ? 'day' : 'month';
+      summary.textContent = `${data.total} check-ins ${rangeLabel} · peak ${peak} per ${unit}`;
+    }
+
+    const width = 700;
+    const height = 138;
+    const left = 34;
+    const right = 24;
+    const top = 18;
+    const bottom = 24;
+    const plotWidth = width - left - right;
+    const plotHeight = height - top - bottom;
+    const peak = Math.max(1, ...points.map(point => point.count));
+    const plottedPoints = points.map((point, index) => {
+      const x = left + (plotWidth / Math.max(1, points.length - 1)) * index;
+      const y = top + plotHeight - (point.count / peak) * plotHeight;
+      return { ...point, x, y };
     });
-    const peak = Math.max(1, ...lastSevenDays.map(day => day.count));
-    chart.innerHTML = lastSevenDays.map(day => {
-      const label = day.date.toLocaleDateString('en-US', { weekday: 'short' });
-      const height = Math.max(3, (day.count / peak) * 100);
-      return `
-        <div class="attendance-chart-day" role="listitem" aria-label="${label}: ${day.count} check-ins">
-          <span class="attendance-chart-count">${day.count}</span>
-          <span class="attendance-chart-track"><i style="height:${height}%"></i></span>
-          <span class="attendance-chart-label">${label}</span>
-        </div>
-      `;
+    const line = plottedPoints.map((point, index) => {
+      if (index === 0) return `M ${point.x} ${point.y}`;
+      const previous = plottedPoints[index - 1];
+      const midpoint = (previous.x + point.x) / 2;
+      return `C ${midpoint} ${previous.y}, ${midpoint} ${point.y}, ${point.x} ${point.y}`;
+    }).join(' ');
+    const area = `${line} L ${plottedPoints[plottedPoints.length - 1].x} ${top + plotHeight} L ${plottedPoints[0].x} ${top + plotHeight} Z`;
+    const yLines = [0, 0.25, 0.5, 0.75, 1].map(ratio => {
+      const y = top + plotHeight - plotHeight * ratio;
+      const value = Math.round(peak * ratio);
+      return `<line class="attendance-chart-grid" x1="${left}" y1="${y}" x2="${width - right}" y2="${y}"></line>
+        <text class="attendance-chart-label" x="${left - 8}" y="${y + 3}" text-anchor="end">${value}</text>`;
     }).join('');
+    const labelEvery = data.period === 'hourly' ? 4 : 1;
+    const xLabels = plottedPoints.map((point, index) => {
+      const showLabel = index % labelEvery === 0 || index === plottedPoints.length - 1;
+      const showCount = data.period !== 'hourly' || (point.count === peak && point.count > 0);
+      return `${showLabel ? `<text class="attendance-chart-label" x="${point.x}" y="${height - 4}">${point.label}</text>` : ''}
+        ${showCount ? `<text class="attendance-chart-count" x="${point.x}" y="${point.y - 9}">${point.count}</text>` : ''}
+        <circle class="attendance-chart-point" cx="${point.x}" cy="${point.y}" r="${data.period === 'hourly' ? 2.5 : 4}"><title>${point.label}: ${point.count} check-ins</title></circle>`;
+    }).join('');
+
+    chart.setAttribute('aria-label', `${data.period} check-ins, ${data.total} total ${rangeLabel}`);
+    chart.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-hidden="true">
+      ${yLines}
+      <path class="attendance-chart-area" d="${area}"></path>
+      <path class="attendance-chart-line" d="${line}"></path>
+      ${xLabels}
+    </svg>`;
   }
 
   renderMembershipRisk(data) {

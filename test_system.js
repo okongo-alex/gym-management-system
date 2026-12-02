@@ -67,6 +67,22 @@ async function runTests() {
       expiring: dash.body.expiring_soon_count
     });
 
+    console.log('\n4a. Testing attendance trend time frames...');
+    for (const [period, expectedBuckets] of [['hourly', 24], ['daily', 7], ['monthly', 12]]) {
+      const trend = await request({ port: 3999, path: `/api/stats/attendance-trend?period=${period}`, method: 'GET' });
+      assert.strictEqual(trend.statusCode, 200);
+      assert.strictEqual(trend.body.period, period);
+      assert.strictEqual(trend.body.buckets.length, expectedBuckets);
+      assert.ok(trend.body.buckets.every(bucket => Number.isInteger(bucket.count) && bucket.count >= 0));
+      assert.strictEqual(
+        trend.body.total,
+        trend.body.buckets.reduce((sum, bucket) => sum + bucket.count, 0)
+      );
+    }
+    const invalidTrendPeriod = await request({ port: 3999, path: '/api/stats/attendance-trend?period=weekly', method: 'GET' });
+    assert.strictEqual(invalidTrendPeriod.statusCode, 400);
+    console.log('Hourly, daily, and monthly attendance series returned valid buckets and totals');
+
     const beforeDeletedTotal = dash.body.total_members;
     const deletedMember = await request(
       {
